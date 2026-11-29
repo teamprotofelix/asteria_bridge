@@ -4,7 +4,7 @@ import math
 import os
 from pathlib import Path
 
-from browser_smoke import ROOT, QuietHandler, Thread, ThreadingHTTPServer, expect, partial, sync_playwright, wait_for
+from browser_smoke import ROOT, QuietHandler, Thread, ThreadingHTTPServer, expect, partial, sync_playwright
 from flight_pr12 import CLOCK, advance, eye
 
 OUTPUT = Path(os.environ.get("LOCOMOTION_CAPTURE_DIR", "locomotion-pr16-captures"))
@@ -235,22 +235,22 @@ def desktop(browser, url):
 
 
 def mobile(browser, url):
-    page, errors = boot(browser, url, mobile=True)
-    touch = page.context.new_cdp_session(page)
-    page.evaluate("""() => {
-        window.touchLookMoves = 0;
-        document.querySelector('#view').addEventListener('pointermove', event => {
-            if (event.isTrusted && event.pointerType === 'touch') window.touchLookMoves++;
-        });
-    }""")
     for width, height in [(390, 844), (844, 390), (320, 568)]:
+        page, errors = boot(browser, url, mobile=True)
+        touch = page.context.new_cdp_session(page)
         page.set_viewport_size({"width": width, "height": height})
-        toggle = page.locator("#instrumentToggle")
-        if toggle.is_visible():
-            toggle.tap()
-        reset_to_origin(page)
-        if toggle.is_visible():
-            toggle.tap()
+        page.evaluate("""() => {
+            window.touchEvents = [];
+            for (const kind of ['pointerdown', 'pointermove', 'pointercancel']) {
+                document.addEventListener(kind, event => {
+                    if (event.isTrusted && event.pointerType === 'touch') {
+                        touchEvents.push([kind, event.target.id, event.target.dataset.key,
+                            event.pointerId, event.clientX, event.clientY]);
+                    }
+                }, true);
+            }
+        }""")
+        advance(page)
         start = room(page)
         button = page.locator('[data-key="w"]')
         expect(button).to_be_enabled()
@@ -270,11 +270,18 @@ def mobile(browser, url):
         touch.send("Input.dispatchTouchEvent", {"type": "touchStart", "touchPoints": [forward]})
         advance(page, 3)
         assert room(page)[2] > start[2] + .45 and room(page, "basis") == rotation
-        previous_moves = page.evaluate("touchLookMoves")
+        touch.send("Input.dispatchTouchEvent", {"type": "touchEnd", "touchPoints": []})
+        page.wait_for_timeout(120)
+
+        # Begin a real two-finger gesture. At each new move, wait long enough
+        # for Chromium's compositor to deliver a coalesced pointer event.
         touch.send("Input.dispatchTouchEvent", {"type": "touchStart", "touchPoints": [forward, look]})
-        for offset in (22, 44):
-            touch.send("Input.dispatchTouchEvent", {"type": "touchMove", "touchPoints": [forward, {**look, "x": look["x"]+offset}]})
-        wait_for(page, "previous => touchLookMoves > previous", arg=previous_moves, timeout=5000)
+        page.wait_for_timeout(100)
+        for offset in (15, 30, 45, 60):
+            touch.send("Input.dispatchTouchEvent", {"type": "touchMove", "touchPoints": [forward, {**look, "x": look["x"]-offset}]})
+            page.wait_for_timeout(65)
+        events = page.evaluate("touchEvents")
+        assert any(kind == "pointermove" and target == "view" for kind, target, *_ in events), (width, height, events)
         advance(page, 4)
         assert room(page)[2] > start[2] + 1, (width, height, start, room(page))
         assert room(page, "basis") != rotation, (width, height, "view did not rotate")
@@ -285,9 +292,9 @@ def mobile(browser, url):
         current = room(page)
         advance(page, 6)
         assert room(page) == current, (width, height, "movement continued after touchcancel")
-    touch.detach()
-    assert not errors, errors
-    page.context.close()
+        touch.detach()
+        assert not errors, errors
+        page.context.close()
 
 
 def fallback(browser, url):
