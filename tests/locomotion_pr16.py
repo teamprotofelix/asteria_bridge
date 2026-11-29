@@ -257,18 +257,9 @@ def mobile(browser, url):
         bounds = button.bounding_box()
         assert bounds["width"] >= 44 and bounds["height"] >= 44, bounds
         forward = {"x": bounds["x"] + bounds["width"]/2, "y": bounds["y"] + bounds["height"]/2, "id": 11}
-        view_point = page.evaluate("""() => {
-            const view = document.querySelector('#view');
-            // Mobile hit adjustment can retarget a near miss to a nearby control.
-            const x = innerWidth*.77;
-            for (let y = Math.min(230, innerHeight*.46); y < innerHeight - 100; y += 6) {
-                if ([-26, 0, 26].every(dx => [-26, 0, 26].every(dy =>
-                    document.elementFromPoint(x + dx, y + dy) === view))) return [x,y];
-            }
-            return null;
-        }""")
-        assert view_point is not None
-        look = {"x": view_point[0], "y": view_point[1], "id": 22}
+        look = {"x": round(width*.87), "y": 169 if height < 500 else 200, "id": 22}
+        hit = page.evaluate("point => document.elementFromPoint(point.x, point.y)?.id", look)
+        assert hit == "view", (width, height, look, hit)
         rotation, ship = room(page, "basis"), eye(page)
         touch.send("Input.dispatchTouchEvent", {"type": "touchStart", "touchPoints": [forward]})
         advance(page, 3)
