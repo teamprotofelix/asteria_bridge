@@ -65,6 +65,15 @@ const AsteriaInterior = (() => {
     return result;
   }
 
+  function lineOfSight(from, to, hatch) {
+    const difference = to.map((value, axis) => value - from[axis]);
+    const steps = Math.ceil(Math.hypot(...difference)/.12);
+    for (let i = 1; i < steps; i++) {
+      if (!walkable(from.map((value, axis) => value + difference[axis]*i/steps), hatch)) return false;
+    }
+    return true;
+  }
+
   function nearby([x,,z]) {
     return stations.find(station => Math.hypot(x-station.x, z-station.z) <= station.reach);
   }
@@ -80,7 +89,7 @@ const AsteriaInterior = (() => {
       level: 1/(1 + .055*distance*distance)};
   }
 
-  return {consoles, seats, stations, waypoints, walkable, move, nearby, nearHatch, hatchSensor, acoustics};
+  return {consoles, seats, stations, waypoints, walkable, move, lineOfSight, nearby, nearHatch, hatchSensor, acoustics};
 })();
 
 if (typeof module === 'object' && module.exports) module.exports = AsteriaInterior;

@@ -63,7 +63,7 @@ def verify_habitable_bridge(browser, url, mobile):
         expect(camera).to_have_text("SEATED")
         page.screenshot(path=OUTPUT / "mobile-captain.png")
         interaction.tap()
-        expect(camera).to_have_text("WALK")
+        expect(camera).to_have_text("FIRST PERSON")
         assert not errors, errors
         page.close()
         return
@@ -78,14 +78,13 @@ def verify_habitable_bridge(browser, url, mobile):
         assert eye and abs(eye[0] + 1.65) < .001
         page.keyboard.press("f")
         frame(page)
-        expect(camera).to_have_text("WALK")
+        expect(camera).to_have_text("FIRST PERSON")
         assert room_eye(page) == [0, 0, 0]
     assert page.evaluate("bridgeEvents.filter(event => event.type === 'seat').length") == 20
     page.keyboard.press("f")
     frame(page)
     page.screenshot(path=OUTPUT / "captains-seat.png")
     page.keyboard.press("f")
-    page.keyboard.press("Escape")
     frame(page)
     move(page, "d", 8)
     page.screenshot(path=OUTPUT / "starboard.png")
@@ -95,9 +94,9 @@ def verify_habitable_bridge(browser, url, mobile):
     walk.click()
     move(page, "w", 20)
     assert 2.3 < room_eye(page)[2] < 2.6
-    page.keyboard.press("r")
+    walk.click()
     frame(page)
-    move(page, "s", 19)
+    move(page, "s", 20)
     assert -5.2 < room_eye(page)[2] < -4.6
     expect(interaction).to_have_text("후방 출입문 닫기")
     interaction.click()
@@ -111,11 +110,14 @@ def verify_habitable_bridge(browser, url, mobile):
     expect(camera).to_have_text("SEATED")
     page.screenshot(path=OUTPUT / "aft-lounge.png")
     page.keyboard.press("Escape")
-    expect(camera).to_have_text("MANUAL")
+    expect(camera).to_have_text("FIRST PERSON")
+    frame(page)
+    assert room_eye(page)[2] < -6
+    walk.click()
     frame(page)
     assert room_eye(page) == [0, 0, 0]
 
-    move(page, "d", 16)
+    move(page, "s", 20)
     page.screenshot(path=OUTPUT / "aft-hatch.png")
     page.keyboard.press("r")
     walk.click()
@@ -133,7 +135,7 @@ def verify_habitable_bridge(browser, url, mobile):
     expect(page.locator("#modeLabel")).to_have_text("WARP DRIVE", timeout=20_000)
     page.evaluate("stepBridge(40)")
     expect(page.locator("#destinationName")).to_have_text("SOLARIS")
-    expect(camera).to_have_text("MANUAL")
+    expect(camera).to_have_text("FIRST PERSON")
     assert room_eye(page) == [0, 0, 0]
     assert room_uniform(page, "windowTint") != initial_tint
     page.screenshot(path=OUTPUT / "solaris-light.png")

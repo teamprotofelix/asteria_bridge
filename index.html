@@ -1,8 +1,8 @@
 <!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; connect-src 'self' https:; manifest-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'none'; object-src 'none'"><meta name="theme-color" content="#07111e"><title>ASTERIA II — Living Starship · v4.0.0-rc.1</title><meta name="description" content="360° immersive starship bridge simulation"><link rel="manifest" href="manifest.webmanifest"><link rel="apple-touch-icon" href="assets/icons/bridge-192.png"><link rel="icon" href="assets/mark.svg"><link rel="stylesheet" href="style.css"></head><body>
 <main id="bridge" aria-label="아스테리아 II 우주선 함교">
-<div id="view" aria-label="360도 관측창. WASD 또는 드래그로 시야 조작" tabindex="0"><canvas id="skyView" class="panorama" aria-hidden="true"></canvas><canvas id="effects" aria-hidden="true"></canvas><canvas id="roomView" class="panorama" aria-hidden="true"></canvas><div class="glass" aria-hidden="true"></div><div id="warpGlow"></div></div>
+<div id="view" aria-label="360도 관측창. 드래그로 시선 조작, 3D 함교에서 WASD로 이동" tabindex="0"><canvas id="skyView" class="panorama" aria-hidden="true"></canvas><canvas id="effects" aria-hidden="true"></canvas><canvas id="roomView" class="panorama" aria-hidden="true"></canvas><div class="glass" aria-hidden="true"></div><div id="warpGlow"></div></div>
 <header class="topbar"><div class="brand"><img src="assets/mark.svg" alt=""><div><strong>ASTERIA <span>II</span></strong><small>LIVING STARSHIP / NX-02 · V4 RC1</small></div></div><div class="topcenter"><span class="live-dot"></span><span id="flightStatus">순항 항해 중</span><i></i><span id="clock">--:--:-- UTC</span></div><div class="topactions"><button id="mapOpen" type="button" aria-haspopup="dialog" aria-label="항해 지도" title="항해 지도" disabled>◈ <span>항해 지도</span></button><button id="sound" aria-pressed="false" title="함교 음향" aria-label="함교 음향">♪ <span>음향 OFF</span></button><button id="fullscreen" title="전체 화면">⛶ <span>전체 화면</span></button><button id="help" title="조작법">? <span>조작법</span></button></div></header>
-<section class="viewhud" aria-label="항해 시야 정보"><div class="hudleft"><span class="eyebrow">NAV / 360° OPTICAL ARRAY</span><div class="hudline"></div><span>HEADING <b id="heading">000.0°</b></span><span>PITCH <b id="pitchRead">+00.0°</b></span><span>ROLL <b id="rollRead">+00.0°</b></span></div><div class="hudright"><span class="eyebrow">ASTRONOMICAL OBSERVATION</span><div class="hudline"></div><span>SECTOR <b id="sector">OR-07</b></span><span>TRACKING <b id="tracking">NEREID</b></span><span>VIEW <b id="viewMode">MANUAL</b></span></div><div class="compass"><span id="compassText">FWD · 000°</span><div class="compassline"></div><i></i></div><div class="reticle"><span></span><span></span><span></span><span></span><i></i></div><div class="viewhint" id="viewHint">W A S D · 드래그 · Q/E 롤 · R 정면 · C 관측</div></section>
+<section class="viewhud" aria-label="항해 시야 정보"><div class="hudleft"><span class="eyebrow">NAV / 360° OPTICAL ARRAY</span><div class="hudline"></div><span>HEADING <b id="heading">000.0°</b></span><span>PITCH <b id="pitchRead">+00.0°</b></span><span>ROLL <b id="rollRead">+00.0°</b></span></div><div class="hudright"><span class="eyebrow">ASTRONOMICAL OBSERVATION</span><div class="hudline"></div><span>SECTOR <b id="sector">OR-07</b></span><span>TRACKING <b id="tracking">NEREID</b></span><span>VIEW <b id="viewMode">MANUAL</b></span></div><div class="compass"><span id="compassText">FWD · 000°</span><div class="compassline"></div><i></i></div><div class="reticle"><span></span><span></span><span></span><span></span><i></i></div><div class="viewhint" id="viewHint">WASD 이동 · 드래그 시선 · F 상호작용</div></section>
 <div class="eventbanner" id="eventBanner" aria-labelledby="eventName" hidden>
   <div class="eventpulse" aria-hidden="true"></div>
   <div>
@@ -14,7 +14,8 @@
     </div>
   </div>
 </div>
-<section class="console" aria-label="함교 조작 계기판">
+<button id="instrumentToggle" type="button" aria-expanded="false" aria-controls="instrumentPanel">계기판 열기</button>
+<section id="instrumentPanel" class="console" aria-label="함교 조작 계기판">
 <div class="panel navpanel"><div class="panelhead"><span><i></i> NAVIGATION</span><span>01 / 航路</span></div><div class="desttitle"><small>현재 관측 구역</small><strong id="destinationName">NEREID</strong><span id="destinationDesc">고리형 가스 행성</span></div><div class="routecontrol"><label for="destinationSelect">목적지 선택 <small id="sectorCount"></small></label><select id="destinationSelect" disabled></select><button id="travel" disabled class="primary">항해 →</button></div><div id="approachControl" hidden>
   <div class="route-slider">
     <label for="approach">관측 항로 <output id="approachRead" for="approach" aria-live="off">30%</output></label>
@@ -30,7 +31,7 @@
     <span id="tourPhase" role="status" aria-live="polite"></span>
   </div>
 </div><div class="panelbottom"><span>FLIGHT PLAN <b id="routeCode">OR-07</b></span><button id="voyageOpen" type="button" aria-haspopup="dialog">항해 일지</button><button id="qualityOpen" type="button" aria-haspopup="dialog" disabled>그래픽 품질</button></div></div>
-<div class="panel mainpanel"><div class="panelhead"><span><i></i> FLIGHT CONTROL</span><span id="modeLabel">SUBLIGHT DRIVE</span></div><div class="mainread"><div><small>순항 속도 / SIMULATED</small><div class="speed"><strong id="speedRead">0.24</strong><span>c</span></div></div><button class="warp" id="warp" disabled><span class="warpicon">✦</span><div><b>워프 항해</b><small>ENGAGE WARP</small></div></button></div><div class="throttle"><label for="speed">THROTTLE <b id="throttlePct">35%</b></label><input id="speed" type="range" min="0" max="100" value="35"><div class="scale"><span>정지</span><span>순항</span><span>최대</span></div></div><div class="controls"><button id="autopilot" aria-pressed="false">◇ 자동 시야</button><button id="reset">↺ 정면 복귀</button><button id="cinema" aria-pressed="false">▣ 관측 모드</button><button id="walkToggle" aria-pressed="false" disabled>함교 이동</button><button id="flightToggle" type="button" aria-pressed="false" disabled>자유 조종</button></div><p id="flightCapability" hidden>자유 조종은 실시간 3D 구역에서 사용할 수 있습니다.</p></div>
+<div class="panel mainpanel"><div class="panelhead"><span><i></i> FLIGHT CONTROL</span><span id="modeLabel">SUBLIGHT DRIVE</span></div><div class="mainread"><div><small>순항 속도 / SIMULATED</small><div class="speed"><strong id="speedRead">0.24</strong><span>c</span></div></div><button class="warp" id="warp" disabled><span class="warpicon">✦</span><div><b>워프 항해</b><small>ENGAGE WARP</small></div></button></div><div class="throttle"><label for="speed">THROTTLE <b id="throttlePct">35%</b></label><input id="speed" type="range" min="0" max="100" value="35"><div class="scale"><span>정지</span><span>순항</span><span>최대</span></div></div><div class="controls"><button id="autopilot" aria-pressed="false">◇ 자동 시야</button><button id="reset">↺ 정면 복귀</button><button id="cinema" aria-pressed="false">▣ 관측 모드</button><button id="walkToggle" type="button" disabled>중앙 함교 복귀</button><button id="flightToggle" type="button" aria-pressed="false" disabled>자유 조종</button></div><p id="flightCapability" hidden>자유 조종은 실시간 3D 구역에서 사용할 수 있습니다.</p></div>
 <div class="panel systempanel"><div class="panelhead"><span><i></i> SHIP SYSTEMS</span><span>03 / 艦況</span></div><div class="systembody"><div class="radar"><canvas id="radar" width="160" height="160"></canvas><span>LOCAL SCAN</span></div><div class="sysread"><div><span>동력 코어</span><b id="power">35%</b><i><em id="powerBar"></em></i></div><div><span>보호막</span><b id="shield">100%</b><i><em id="shieldBar" style="width:100%"></em></i></div><div><span>선체 안정성</span><b>100%</b><i><em style="width:100%"></em></i></div></div></div><div class="panelbottom"><span>ENVIRONMENT <b id="environment">STABLE</b></span><button id="marieOpen" type="button" aria-haspopup="dialog" disabled>마리</button></div><p id="marieBrief" aria-label="마리의 활동">계기판 점검</p></div>
 </section>
 <div class="eventcontrols"><button id="eventBtn">✧ 우주 상황</button><select id="eventSelect" aria-label="우주 상황 선택"></select><button id="randomEvent" aria-pressed="false">자동 상황 OFF</button><button id="roomToggle" aria-pressed="true">함교 ON</button></div>
@@ -63,9 +64,10 @@
     </div>
   </div>
 </section>
-<div class="touchpad" aria-label="터치 방향 조작"><button data-key="w" aria-label="위">▲</button><button data-key="a" aria-label="왼쪽">◀</button><button data-key="s" aria-label="아래">▼</button><button data-key="d" aria-label="오른쪽">▶</button>
+<p id="walkCapability" role="status" hidden></p>
+<div class="touchpad" aria-label="터치 방향 조작"><button data-key="w" aria-label="전진">▲</button><button data-key="a" aria-label="왼쪽 평행 이동">◀</button><button data-key="s" aria-label="후진">▼</button><button data-key="d" aria-label="오른쪽 평행 이동">▶</button>
 <button class="walk-only" data-key=" " aria-label="상승">↑</button>
-<button class="walk-only" data-key="shift" aria-label="하강">↓</button>
+<button class="walk-only" data-key="x" aria-label="하강">↓</button>
 <button class="walk-only" data-key="q" aria-label="왼쪽 롤">↶</button>
 <button class="walk-only" data-key="e" aria-label="오른쪽 롤">↷</button></div>
 <footer><span>ASTERIA FLIGHT OS <b>4.0.0-rc.1</b></span><span>FICTIONAL SPACE SIMULATION · 360° OBSERVATION</span><span id="renderMode">RENDER / STANDBY</span></footer><button id="exitCinema" type="button" hidden>▣ 함교 조작 복귀</button>
@@ -270,7 +272,30 @@
   <button id="cancelAssets" type="button" hidden>에셋 로드 취소</button>
   <button id="qualityClose" type="button" class="primary" autofocus>닫기</button>
 </dialog>
-<dialog id="helpDialog" aria-labelledby="helpTitle"><h2 id="helpTitle">항해 조작 매뉴얼</h2><p>P 자유 조종 · WASD 피치/요 · Q/E 롤 · I/K 전후 · J/L 좌우 · U/O 상하 · Shift/Ctrl 추력 · Space 제동 · Esc 복귀. 독립 시점에서는 드래그로 관측 방향을 바꿀 수 있습니다.</p><p>마우스 또는 터치 드래그로 전 방향을 바라봅니다. 수직 회전도 360°입니다. 함교 이동에서는 WASD 및 방향키로 앞뒤와 좌우로 이동하고, Space/Shift로 높이를 바꿉니다. 마우스나 터치 드래그로 방향을 바꾸고 Q/E로 롤을 조작합니다. V로 함교 이동을 전환하고 Esc로 항해에 복귀합니다. 3D 관측 구역에서는 접근·이탈 버튼이나 관측 항로 슬라이더로 함선을 이동합니다. 이동 중에는 정지 버튼을 누르거나 슬라이더를 조작해 멈출 수 있습니다. 네레이드 항로는 고리 평면을 통과합니다. 관측 순회를 누르면 접근, 관측, 선회, 이탈 순서로 이동합니다. 순회를 중단하거나 시야·슬라이더를 직접 조작할 수 있습니다.</p><table><tr><th>W / S · ↑ / ↓</th><td>상하 회전</td></tr><tr><th>A / D · ← / →</th><td>좌우 회전</td></tr><tr><th>Q / E</th><td>롤 회전</td></tr><tr><th>R / 더블 클릭</th><td>정면 및 롤 초기화</td></tr><tr><th>C / Esc</th><td>관측 모드 전환 / 종료</td></tr><tr><th>+ / − 또는 마우스 휠</th><td>시야각 확대 / 축소</td></tr><tr><th>함교 ON/OFF</th><td>구조물 숨김 / 표시</td></tr></table><p>목적지를 선택하고 항해 버튼을 누르면 워프합니다. 상단 항해 지도에서도 3D 구역을 선택하고 예정 항로를 확인할 수 있습니다. 함선 상황의 마리 버튼은 현재 보고와 지원 요청을 엽니다. 관측 모드의 자동 관측 시작을 누르면 잠시 머문 뒤 다음 구역으로 이동합니다. 우주 상황은 수동 또는 자동으로 경험할 수 있습니다.</p><button id="closeHelp" class="primary">닫기</button></dialog>
+<dialog id="helpDialog" aria-labelledby="helpTitle">
+  <h2 id="helpTitle">항해 조작 매뉴얼</h2>
+  <p>3D 함교에서 WASD·방향키 또는 화면의 방향 버튼으로 걸어갑니다. 관측창을 마우스나 손가락으로 드래그해 시선을 돌립니다.</p>
+  <table>
+    <tr><th>Shift + WASD</th><td>빠르게 걷기</td></tr>
+    <tr><th>F</th><td>좌석, 출입문, 콘솔 또는 가까운 마리와 상호작용</td></tr>
+    <tr><th>Q / E · Space / X</th><td>시야 롤 · 보조 높이 조절</td></tr>
+    <tr><th>R / 더블클릭</th><td>제자리에서 정면 보기</td></tr>
+    <tr><th>휠 / + / −</th><td>시야각 조절</td></tr>
+    <tr><th>C / Esc</th><td>관측 모드 전환 / 종료</td></tr>
+    <tr><th>P</th><td>함선 자유 조종</td></tr>
+  </table>
+  <p>자유 조종에서는 WASD로 피치·요, Q/E로 롤, I/K·J/L·U/O로 이동합니다. Shift/Ctrl은 추력, Space는 제동입니다. Esc로 함교에 복귀합니다.</p>
+  <p>관측 순회는 접근·관측·선회·이탈 순서로 진행합니다. 관측 모드에서는 자동 관측과 맞춤 항로를 이용할 수 있습니다. 위치를 초기화하려면 중앙 함교 복귀를 선택하십시오.</p>
+  <fieldset id="lookSettings">
+    <legend>시선 조작</legend>
+    <label><input id="lookLock" type="checkbox"> 클릭으로 마우스 잠금</label>
+    <label for="lookSensitivity">감도</label><input id="lookSensitivity" type="range" min="35" max="200" value="100">
+    <label><input id="lookInvert" type="checkbox"> Y축 반전</label>
+    <label><input id="lookBob" type="checkbox"> 걸을 때 시점 흔들림</label>
+    <p id="lookStatus" role="status">드래그로 시선을 움직입니다.</p>
+  </fieldset>
+  <button id="closeHelp" class="primary" autofocus>닫기</button>
+</dialog>
 <div id="startupPanel">
   <p id="startupStatus" role="status">관측창 에셋을 불러오는 중입니다.</p>
   <button id="retryStartup" type="button" class="primary" hidden>다시 시도</button>

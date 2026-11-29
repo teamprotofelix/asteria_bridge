@@ -8,4 +8,5 @@
 | PR12 Flight | MERGED | main `5156cff`와 PR #11 기반. [제출 및 검증 기록](qa/PR12_REPORT.md) |
 | PR13 Intelligence | MERGED | main `69e04e6`와 PR #12 기반. [제출 및 검증 기록](qa/PR13_REPORT.md) |
 | PR14 Persistence | MERGED | main `c04e74b`에 병합. [제출 및 검증 기록](qa/PR14_REPORT.md) |
-| PR15 Release | PR_CREATED | main `c04e74b`와 PR09–14 기반. [통합 검수 및 출시 판정](qa/PR15_REPORT.md) |
+| PR15 Release | MERGED | main `2132081`에 병합. [통합 검수 및 출시 판정](qa/PR15_REPORT.md) |
+| PR16 First-Person Locomotion | PR_CREATED | main `2132081` 기준. [구현 및 검수](qa/PR16_REPORT.md) |

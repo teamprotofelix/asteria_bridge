@@ -40,3 +40,19 @@ test('bridge audio responds to camera heading and distance', () => {
   assert.equal(forward.level,reversed.level);
   assert.ok(acoustics(source,[3,0,0],[1,0,0]).level > forward.level);
 });
+
+test('crew stops fast movement, with tangential travel along solid consoles', () => {
+  const crew = [1.4, 0];
+  const stopped = move(waypoints.spawn, [6, 0, 0], 0, crew);
+  assert.ok(stopped[0] >= .9 && stopped[0] <= crew[0] - .38);
+  const slide = move([0, 0, 2.55], [2, 0, 2], 0);
+  assert.ok(slide[0] > 1.6 && slide[2] > 2.9);
+  assert.ok(walkable(slide));
+});
+
+test('nearby interactions cannot see through a closed hatch or console', () => {
+  const {lineOfSight} = require('../bridge-layout.js');
+  assert.equal(lineOfSight([0, 0, -4.55], [0, 0, -5.3], 0), false);
+  assert.equal(lineOfSight([0, 0, -4.55], [0, 0, -5.3], 1), true);
+  assert.equal(lineOfSight([-1.5, 0, 3.45], [1.5, 0, 3.45], 1), false);
+});
