@@ -20,6 +20,17 @@ jobs:
           python3 -m venv .qa-venv
           .qa-venv/bin/pip install playwright==1.62.0
           .qa-venv/bin/python -m playwright install --with-deps chromium
+      - name: Verify first-person desktop, multitouch and fallback
+        env:
+          PYTHONDONTWRITEBYTECODE: '1'
+        run: .qa-venv/bin/python tests/locomotion_pr16.py
+      - name: Upload first-person review captures
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: locomotion-pr16-captures
+          path: locomotion-pr16-captures
+          if-no-files-found: ignore
       - name: Verify voyage persistence, custom watch and PWA
         env:
           PYTHONDONTWRITEBYTECODE: '1'

@@ -101,12 +101,12 @@ def test_desktop(browser, url):
     wait_for(page, "(far) => document.querySelector('#skyView').toDataURL() === far", arg=far)
 
     page.locator("#view").focus()
-    page.keyboard.down("d")
+    page.mouse.move(800, 285)
+    page.mouse.down()
+    page.mouse.move(660, 425)
+    page.mouse.up()
     wait_for(page, "parseFloat(document.querySelector('#heading').textContent) > 20")
-    page.keyboard.up("d")
-    page.keyboard.down("w")
     wait_for(page, "parseFloat(document.querySelector('#pitchRead').textContent) > 20")
-    page.keyboard.up("w")
     page.keyboard.down("e")
     wait_for(page, "parseFloat(document.querySelector('#rollRead').textContent) > 20")
     page.keyboard.up("e")
@@ -212,8 +212,7 @@ def test_bridge_walk(browser, url):
     }"""), "The room must have a transparent window and an opaque deck"
     room_frame = room.evaluate("canvas => canvas.toDataURL()")
     outside = snapshot(page)
-    page.keyboard.press("v")
-    expect(walk).to_have_attribute("aria-pressed", "true")
+    expect(page.locator("#viewMode")).to_have_text("FIRST PERSON")
     page.keyboard.down("w")
     page.wait_for_timeout(500)
     page.keyboard.up("w")
@@ -225,37 +224,35 @@ def test_bridge_walk(browser, url):
     page.wait_for_timeout(500)
     page.keyboard.up("Space")
     assert .15 < room_eye(page)[1] <= .651
-    page.keyboard.down("Shift")
+    page.keyboard.down("x")
     page.wait_for_timeout(900)
-    page.keyboard.up("Shift")
+    page.keyboard.up("x")
     assert -.651 <= room_eye(page)[1] < 0
     page.keyboard.down("e")
     wait_for(page, "parseFloat(document.querySelector('#rollRead').textContent) > 15")
     page.keyboard.up("e")
     page.keyboard.press("c")
-    expect(walk).to_have_attribute("aria-pressed", "false")
+    expect(walk).to_be_disabled()
     expect(page.locator("#exitCinema")).to_be_visible()
     page.keyboard.press("Escape")
     expect(page.locator("#exitCinema")).to_be_hidden()
     page.keyboard.press("r")
     wait_for(page, "document.querySelector('#rollRead').textContent === '+0.0°'")
-    assert room_eye(page) == [0, 0, 0]
-
+    assert room_eye(page)[2] > .15
     walk.click()
+    wait_for(page, "document.querySelector('#roomView').width > 300")
     page.click("#roomToggle")
-    expect(walk).to_have_attribute("aria-pressed", "false")
+    expect(walk).to_be_disabled()
     expect(page.locator("#roomToggle")).to_have_text("함교 OFF")
-    walk.click()
+    page.click("#roomToggle")
     expect(page.locator("#roomToggle")).to_have_text("함교 ON")
     travel(page, 3, "DEEP SPACE", "RENDER / WEBGL 360°")
-    expect(walk).to_have_attribute("aria-pressed", "false")
+    expect(page.locator("#viewMode")).to_have_text("FIRST PERSON")
     expect(walk).to_be_enabled()
-    walk.click()
     page.evaluate("""document.querySelector('#roomView').getContext('webgl')
         .getExtension('WEBGL_lose_context').loseContext()""")
     expect(page.locator("#renderMode")).to_have_text("RENDER / CANVAS 360°")
     expect(walk).to_be_disabled()
-    expect(walk).to_have_attribute("aria-pressed", "false")
     page.set_viewport_size({"width": 768, "height": 620})
     expect(walk).to_be_in_viewport(ratio=1)
     expect(page.locator("#travel")).to_be_in_viewport(ratio=1)
@@ -313,10 +310,10 @@ def test_bridge_touch(browser, url):
     page, errors = boot(browser, url, "RENDER / WEBGL 3D", mobile=True)
     walk = page.locator("#walkToggle")
     walk.tap()
-    expect(walk).to_have_attribute("aria-pressed", "true")
+    expect(page.locator("#viewMode")).to_have_text("FIRST PERSON")
     expect(page.get_by_role("button", name="상승", exact=True)).to_be_in_viewport()
     expect(page.get_by_role("button", name="오른쪽 롤", exact=True)).to_be_in_viewport()
-    button = page.get_by_role("button", name="오른쪽", exact=True)
+    button = page.get_by_role("button", name="오른쪽 평행 이동", exact=True)
     bounds = button.bounding_box()
     center = {"x": bounds["x"] + bounds["width"]/2, "y": bounds["y"] + bounds["height"]/2}
     touch = page.context.new_cdp_session(page)
@@ -325,7 +322,11 @@ def test_bridge_touch(browser, url):
     touch.send("Input.dispatchTouchEvent", {"type": "touchEnd", "touchPoints": []})
     assert room_eye(page)[0] > .15
     walk.tap()
-    expect(walk).to_have_attribute("aria-pressed", "false")
+    wait_for(page, """() => {
+        const gl = document.querySelector("#roomView").getContext("webgl");
+        const program = gl.getParameter(gl.CURRENT_PROGRAM);
+        return gl.getUniform(program, gl.getUniformLocation(program, "eye"))[0] === 0;
+    }""")
     assert not errors, errors
     page.close()
 

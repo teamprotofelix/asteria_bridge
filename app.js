@@ -23,6 +23,7 @@ const soundscape = AsteriaAudio.create();
 const flight = AsteriaFlight.create();
 let independentView = null, flightTravel = null, flightRecovery = '', activeFlightScene = null;
 const flightKeys = new Set();
+const flightSticks = new Map();
 const sticks = {rotation:[0,0], translation:[0,0]};
 const flightStatusNames = {IDLE:'수동 조종',PLAN:'항로 계산',ALIGN:'기수 정렬',LOAD:'에셋 준비',
   WARP:'워프',ARRIVE:'도착',APPROACH:'접근 보조',ORBIT:'공전 보조',OBSERVE:'관측 거리 유지',
@@ -39,8 +40,11 @@ const defaultWatch={stops:watchRoute.map(sectorId=>({sectorId,seconds:45})),repe
 
 let walking = false;
 let walkPosition = [...AsteriaBridge.origin];
-let walkOrientation = AsteriaBridge.orientation(0, 0, 0);
-let cameraMatrix = AsteriaBridge.matrix(walkOrientation);
+let cameraMatrix = AsteriaBridge.matrix(AsteriaBridge.orientation(0, 0, 0));
+let walkSpeed = 0, walkBob = 0, bobOffset = 0;
+const touchKeys = new Map(), keyboardKeys = new Map();
+const walkButtons = document.querySelectorAll('.touchpad [data-key]');
+const movementKeys = new Set(['w', 'a', 's', 'd', 'q', 'e', ' ', 'x', 'shift']);
 let cameraDirty = false;
 let drawnRoomPosition = null, drawnRoomFrame = null;
 
@@ -293,7 +297,7 @@ function gpuLayer(canvas, alpha) {
     }
     gl.viewport(0, 0, gl.drawingBufferWidth, gl.drawingBufferHeight);
     if (bridgeMesh) {
-      bridgeMesh.draw(matrix, walkPosition, width / (2*focal), height / (2*focal), hatchSlide, marie.pose(), bridgeLight());
+      bridgeMesh.draw(matrix, bridgeEye(), width / (2*focal), height / (2*focal), hatchSlide, marie.pose(), bridgeLight());
       return;
     }
     const shader = geometry ? spaceProgram : cubeProgram;
@@ -393,7 +397,7 @@ function adaptQuality(now, frameMs) {
 }
 function updateCamera() {
   if (!cameraDirty) return;
-  const orientation = flight.state ? independentView ?? flight.state.orientation : watchingPose() ?? (walking ? walkOrientation : AsteriaBridge.orientation(yaw * rad, pitch * rad, roll * rad));
+  const orientation = flight.state ? independentView ?? flight.state.orientation : watchingPose() ?? AsteriaBridge.orientation(yaw * rad, pitch * rad, roll * rad);
   cameraMatrix = AsteriaBridge.matrix(orientation);
   cameraDirty = false;
 }
@@ -404,8 +408,6 @@ function turnView(horizontal, vertical, bank = 0) {
   if (flight.state) {
     if (!independentView) return;
     independentView = AsteriaBridge.turn(independentView,horizontal*rad,vertical*rad,bank*rad);
-  } else if (walking) {
-    walkOrientation = AsteriaBridge.turn(walkOrientation, horizontal * rad, vertical * rad, bank * rad);
   } else {
     yaw = wrap(yaw + horizontal);
     pitch = wrap(pitch + vertical);
@@ -414,34 +416,53 @@ function turnView(horizontal, vertical, bank = 0) {
   cameraDirty = true;
 }
 
+function bridgeEye() {
+  if (watch && room) return AsteriaInterior.seats[watch.route.view]?.eye ?? AsteriaBridge.origin;
+  return bobOffset ? [walkPosition[0], walkPosition[1] + bobOffset, walkPosition[2]] : walkPosition;
+}
+
 function moveInside(dt, inputs = keys) {
+  if (seat || !walking || document.hidden) return;
   const forward = Number(inputs.has('w')) - Number(inputs.has('s'));
   const sideways = Number(inputs.has('d')) - Number(inputs.has('a'));
-  const vertical = Number(inputs.has(' ')) - Number(inputs.has('shift'));
-  if (seat || (!forward && !sideways && !vertical)) return;
-  const distance = 2.15 * dt / Math.max(1, Math.hypot(forward, sideways, vertical));
-  const bearing = Math.atan2(cameraMatrix[6], cameraMatrix[8]);
+  const vertical = Number(inputs.has(' ')) - Number(inputs.has('x'));
+  const magnitude = Math.hypot(forward, sideways, vertical);
+  if (!magnitude) {
+    walkSpeed = bobOffset = 0;
+    return;
+  }
+  if (tour) stopRoute();
+  const target = inputs.has('shift') && (forward || sideways) ? 3.35 : 2.15;
+  const rate = walkSpeed < target ? 22 : 30;
+  const rampTime = Math.min(dt, Math.abs(target - walkSpeed)/rate);
+  const nextSpeed = walkSpeed + Math.sign(target - walkSpeed)*rampTime*rate;
+  const distance = ((walkSpeed + nextSpeed)*rampTime/2 + target*(dt-rampTime))/magnitude;
+  walkSpeed = nextSpeed;
+  // Pitch and roll are optical axes. Yaw remains stable across both poles.
+  const bearing = yaw * rad;
   const before = walkPosition;
   walkPosition = AsteriaInterior.move(before, [
     distance*(sideways*Math.cos(bearing) + forward*Math.sin(bearing)),
     distance*vertical,
     distance*(forward*Math.cos(bearing) - sideways*Math.sin(bearing)),
   ], hatchSlide, marie.pose().point);
-  stepDistance += Math.hypot(walkPosition[0]-before[0], walkPosition[2]-before[2]);
+  const traveled = Math.hypot(walkPosition[0]-before[0], walkPosition[2]-before[2]);
+  stepDistance += traveled;
   if (stepDistance >= .79) {
-    stepDistance = 0;
+    stepDistance %= .79;
     soundscape.cue('step', walkPosition);
   }
-  updateBridgeAction();
+  walkBob = (walkBob + traveled*8) % (2*Math.PI);
+  bobOffset = !reduced && $('lookBob').checked && traveled > 0 ? Math.sin(walkBob)*.027 : 0;
 }
 
 function renderCamera(now, frameMs) {
   if (!ready) return;
   if (renderer.sky.geometry && !reduced && qualityMode === 'auto') adaptQuality(now, frameMs);
-  const angles = watchingPose() ?? (flight.state ? [...(independentView ?? flight.state.orientation),...flight.state.position] : walking ? walkOrientation : [yaw, pitch, roll]);
+  const angles = watchingPose() ?? (flight.state ? [...(independentView ?? flight.state.orientation),...flight.state.position] : [yaw, pitch, roll]);
   const key = [...angles, zoom, w, h, room, revision].join('/');
   const roomFrame = [hatchSlide, nightBridge, !!watch, bridgeWarp, bridgeAlert].join('/');
-  const roomPosition = walkPosition.join('/');
+  const roomPosition = bridgeEye().join('/');
   const roomMoved = roomPosition !== drawnRoomPosition;
   const changed = key !== drawn && key + '/static' !== drawn;
   if (changed || roomMoved) lastMotion = now;
@@ -486,7 +507,6 @@ function updateRendererLabel() {
     : renderer.gpu ? 'RENDER / WEBGL 360°' : 'RENDER / CANVAS 360°';
   $('approachControl').hidden = !geometry;
   $('bridge').classList.toggle('route-available', geometry);
-  if (!renderer.room.interior && walking) setWalking(false);
   if (!geometry && event?.type==='stellarFlare') endEvent();
   if (!geometry && flight.state) {
     cancelFlightTravel();
@@ -550,7 +570,7 @@ function notify(msg){$('toast').textContent=msg;$('toast').classList.add('show')
 function updateRouteControls() {
   const blocked = !ready || !renderer.sky.geometry || loading || !!warp || !!flight.state;
   $('approach').disabled = $('approachNear').disabled = $('approachFar').disabled = blocked;
-  $('tourBtn').disabled = blocked || walking;
+  $('tourBtn').disabled = blocked;
   $('tourBtn').textContent = tour ? '순회 정지' : '관측 순회';
   for (const [id, target, label] of [['approachNear', 1, '접근'], ['approachFar', 0, '이탈']]) {
     const button = $(id);
@@ -706,8 +726,7 @@ const navigationMap = AsteriaNavigationMap.create(destinations, groups, {
   travel: index => engage(index),
 });
 $('mapOpen').onclick = () => {
-  keys.clear();
-  neutralFlightInput();
+  clearInputs();
   drag = null;
   navigationMap.open();
 };
@@ -717,8 +736,7 @@ $('destinationSelect').addEventListener('change', event => {
   marie.plan(index);
 });
 $('marieOpen').onclick = () => {
-  keys.clear();
-  neutralFlightInput();
+  clearInputs();
   drag = null;
   marie.open();
 };
@@ -775,8 +793,7 @@ const commandCenter=AsteriaMarieConsole.create(destinations,{
 });
 function openCommand(trigger) {
   if (!ready) return;
-  keys.clear();
-  neutralFlightInput();
+  clearInputs();
   drag=null;
   commandCenter.open(trigger);
 }
@@ -863,16 +880,26 @@ function updateWalkControls() {
   $('flightCapability').hidden = !ready || canPilot;
   $('flightPanel').hidden = !pilot && !flightTravel;
   $('bridge').classList.toggle('piloting',pilot);
-  const available = ready && renderer.room.interior;
-  $('walkToggle').disabled = !available || loading || !!warp;
-  $('walkToggle').title = available ? '함교 이동 모드' : '함교 이동에는 실시간 3D 렌더러가 필요합니다.';
-  $('walkToggle').setAttribute('aria-pressed', String(walking));
-  $('walkToggle').textContent = walking ? '항해 복귀' : '함교 이동';
+  const available = ready && renderer.room.interior && qualityMode !== 'compatibility';
+  const next = available && room && !pilot && !cinema && !loading && !warp;
+  if (walking !== next) {
+    walking = next;
+    clearInputs();
+    cameraDirty = true;
+    revision++;
+  }
+  $('walkToggle').disabled = !available || !room || !walking;
+  $('walkToggle').title = '중앙 함교로 이동';
   $('bridge').classList.toggle('walking', walking);
-  $('viewMode').textContent = pilot ? 'PILOT' : seat ? 'SEATED' : walking ? 'WALK' : cinema ? 'OBSERVE' : auto ? 'AUTO' : 'MANUAL';
+  $('viewMode').textContent = pilot ? 'PILOT' : cinema ? 'OBSERVE' : warp ? 'WARP' :
+    walking && seat ? 'SEATED' : auto ? 'AUTO' : walking ? 'FIRST PERSON' : 'MANUAL';
+  $('walkCapability').hidden = !ready || available && room;
+  $('walkCapability').textContent = available ? '함교를 켜면 이동할 수 있습니다.' :
+    '360° 관측 모드 · 현재 그래픽 모드에서는 함교를 걸을 수 없습니다.';
+  for (const button of walkButtons) button.disabled = !walking || (!!seat && 'wasd x'.includes(button.dataset.key));
   updateBridgeAction();
-  $('viewHint').textContent = walking ? 'WASD 이동 · Space/Shift 높이 · F 상호작용 · Esc 복귀'
-    : 'W A S D · 드래그 · Q/E 롤 · R 정면 · C 관측';
+  $('viewHint').textContent = walking ? 'WASD 이동 · 드래그 시선 · F 상호작용'
+    : '드래그 시선 · Q/E 롤 · R 정면 · C 관측';
 }
 function setAuto(on) {
   auto = on;
@@ -892,41 +919,32 @@ function reset() {
   if (tour) stopRoute();
   setAuto(false);
   yaw = pitch = roll = 0;
-  walkOrientation = AsteriaBridge.orientation(0, 0, 0);
-  walkPosition = [...AsteriaBridge.origin];
-  seat = standingPose = null;
-  hatchOverride = null;
-  updateWalkControls();
   cameraDirty = true;
   zoom = 1;
   updateFocal();
 }
-function setWalking(on) {
-  if (on && (!ready || !renderer.room.interior || loading || warp)) return;
-  if (walking === on) return;
-  if (on) {
-    cancelFlightTravel();
-    setPilot(false);
-    setCinema(false);
-    setRoom(true);
-    stopRoute();
-    walkOrientation = AsteriaBridge.orientation(yaw * rad, pitch * rad, roll * rad);
-  }
-  walking = on;
-  seat = standingPose = null;
-  hatchOverride = null;
-  stepDistance = 0;
+function returnToBridge() {
   walkPosition = [...AsteriaBridge.origin];
-  keys.clear();
-  cameraDirty = true;
-  setAuto(false);
-  updateRouteControls();
+  seat = standingPose = null;
+  stepDistance = walkBob = 0;
+  hatchOverride = null;
+  clearInputs();
+  updateWalkControls();
+  revision++;
+}
+function leaveSeat() {
+  if (!seat) return;
+  const previous = seat;
+  walkPosition = standingPose;
+  seat = standingPose = null;
+  bridgeEvent('stand', {id: previous});
   revision++;
 }
 function setCinema(on) {
   const active = document.activeElement;
   const restoreFocus = active === $('exitCinema') || $('observationControls').contains(active);
-  if (on && walking) setWalking(false);
+  if (on !== cinema) clearInputs();
+  if (on && $('bridge').classList.contains('instruments-open')) setInstruments(false);
   if (on && flight.state) {cancelFlightTravel();setPilot(false);}
   if (!on && watch) stopWatch();
   cinema = on;
@@ -964,8 +982,6 @@ function watchingPose() {
 }
 function watchPreset() {
   if (!watch) return;
-  const place=AsteriaInterior.seats[watch.route.view];
-  walkPosition=place && renderer.room.interior ? [...place.eye] : [...AsteriaBridge.origin];
   setRoom(watch.route.view!=='exterior');
   cameraDirty=true;
   revision++;
@@ -986,7 +1002,6 @@ function stopWatch() {
   assetRequest?.abort();
   const {prior}=watch;
   watch=null;
-  walkPosition=[...AsteriaBridge.origin];
   cameraDirty=true;
   revision++;
   setAuto(prior.auto);
@@ -1034,7 +1049,7 @@ async function restoreSafe(index) {
     const sky=await loadSky(index);
     endEvent();
     setPilot(false);
-    setWalking(false);
+    returnToBridge();
     setDest(index,sky);
     reset();
     navigationMap.select(index);
@@ -1052,7 +1067,7 @@ async function restoreSafe(index) {
 
 function updateAudio() {
   soundscape.mix({throttle, warp: audioWarp, ambient: !!watch, hidden: document.hidden || watch?.route.audio==='mute' || !!watch?.paused,
-    listener: walkPosition, right: Array.from(cameraMatrix.slice(0, 3)),
+    listener: watch ? bridgeEye() : walkPosition, right: Array.from(cameraMatrix.slice(0, 3)),
     volume: Number($('bridgeVolume').value) / 100});
 }
 
@@ -1088,12 +1103,21 @@ function bridgeEvent(type, detail) {
   $('bridge').dispatchEvent(new CustomEvent('asteria:bridge', {detail: {type, ...detail}}));
 }
 
+function nearbyBridgeTarget() {
+  const station = AsteriaInterior.nearby(walkPosition);
+  const [crewX, crewZ] = marie.pose().point;
+  if (Math.abs(walkPosition[1]) < .55 && Math.hypot(walkPosition[0]-crewX, walkPosition[2]-crewZ) <= .95 &&
+      AsteriaInterior.lineOfSight(walkPosition, [crewX, walkPosition[1], crewZ], hatchSlide)) {
+    return {id: 'marie', label: '마리에게 말 걸기'};
+  }
+  return station;
+}
 function updateBridgeAction() {
   const bar = $('bridgeInterior');
   bar.hidden = !walking;
   if (!walking) return;
   const action = $('bridgeAction');
-  const target = seat ? null : AsteriaInterior.nearby(walkPosition);
+  const target = seat ? null : nearbyBridgeTarget();
   const label = seat ? AsteriaInterior.seats[seat].label + '에서 일어나기'
     : target?.id === 'hatch' ? (hatchOpen ? '후방 출입문 닫기' : '후방 출입문 열기')
     : target?.label ?? '좌석이나 콘솔에 접근';
@@ -1104,19 +1128,17 @@ function updateBridgeAction() {
 function interactBridge() {
   if (!walking || loading || warp) return;
   if (seat) {
-    const previous = seat;
-    ({position: walkPosition, orientation: walkOrientation} = standingPose);
-    seat = standingPose = null;
-    bridgeEvent('stand', {id: previous});
+    leaveSeat();
   } else {
-    const target = AsteriaInterior.nearby(walkPosition);
+    const target = nearbyBridgeTarget();
     if (!target) return;
     const place = AsteriaInterior.seats[target.id];
     if (place) {
-      standingPose = {position: [...walkPosition], orientation: walkOrientation};
+      standingPose = [...walkPosition];
       seat = target.id;
       walkPosition = [...place.eye];
-      walkOrientation = AsteriaBridge.orientation(place.heading, 0, 0);
+      yaw = place.heading / rad;
+      pitch = roll = 0;
       bridgeEvent('seat', {id: seat});
     } else if (target.id === 'hatch') {
       if (hatchOpen && AsteriaInterior.nearHatch(walkPosition)) {
@@ -1124,24 +1146,26 @@ function interactBridge() {
         return;
       }
       hatchOverride = !hatchOpen;
+    } else if (target.id === 'marie') {
+      $('marieOpen').click();
     } else if (target.id === 'science') {
       $('mapOpen').click();
     } else {
       void toggleSound();
     }
   }
-  keys.clear();
+  clearInputs();
   cameraDirty = true;
   updateWalkControls();
-  if (!$('mapDialog').open) $('view').focus({preventScroll: true});
+  if (!document.querySelector('dialog[open]')) $('view').focus({preventScroll: true});
 }
 
 function updateHatch(dt) {
   const sensor = walking && !seat && AsteriaInterior.hatchSensor(walkPosition, hatchOpen);
-  if (!walking || Math.abs(walkPosition[2] + 4.86) > 2.7 || Math.abs(walkPosition[0]) > 1.6) hatchOverride = null;
+  if (Math.abs(walkPosition[2] + 4.86) > 2.7 || Math.abs(walkPosition[0]) > 1.6) hatchOverride = null;
   const [crewX,crewZ] = marie.pose().point;
   const crewInDoor = hatchSlide >= .45 && AsteriaInterior.nearHatch([crewX,0,crewZ]);
-  const next = (hatchOverride ?? sensor) || crewInDoor || (walking && AsteriaInterior.nearHatch(walkPosition));
+  const next = (hatchOverride ?? sensor) || crewInDoor || (hatchSlide >= .45 && AsteriaInterior.nearHatch(walkPosition));
   if (hatchOpen !== next) {
     hatchOpen = next;
     soundscape.cue('hatch');
@@ -1180,11 +1204,12 @@ $('bridgeLights').onclick = () => {
 };
 $('bridgeVolume').oninput = updateAudio;
 function setRoom(on) {
-  if (!on && walking) setWalking(false);
   room = on;
   $('roomView').classList.toggle('room-off', !on);
   $('roomToggle').textContent = '함교 ' + (on ? 'ON' : 'OFF');
   $('roomToggle').setAttribute('aria-pressed', String(on));
+  updateWalkControls();
+  revision++;
 }
 function zoomBy(delta){zoom=clamp(zoom+delta,.65,1.7);updateFocal();}
 const c=$('effects'),ctx=c.getContext('2d'),radar=$('radar').getContext('2d');
@@ -1251,17 +1276,19 @@ function neutralFlightInput() {
   flightKeys.clear();
   sticks.rotation=[0,0];
   sticks.translation=[0,0];
-  for (const element of document.querySelectorAll('[data-stick]')) {
+  for (const [element, pointer] of flightSticks) {
+    if (element.hasPointerCapture(pointer)) element.releasePointerCapture(pointer);
     element.style.removeProperty('--stick-x');
     element.style.removeProperty('--stick-y');
   }
+  flightSticks.clear();
 }
 function setPilot(on) {
   if (on===!!flight.state) return;
   if (on && (!ready || !renderer.sky.geometry || warp || loading)) return;
   if (on) {
-    setWalking(false);
     setCinema(false);
+    if ($('bridge').classList.contains('instruments-open')) setInstruments(false);
     setAuto(false);
     stopRoute();
     const point=AsteriaSpace.cameraPoint(sectorScene(),approach,orbit);
@@ -1272,8 +1299,7 @@ function setPilot(on) {
     navigationMap.flightStatus('IDLE',dest,false);
   }
   independentView=null;
-  keys.clear();
-  neutralFlightInput();
+  clearInputs();
   cameraDirty=true;
   revision++;
   updateWalkControls();
@@ -1381,9 +1407,8 @@ $('flightAssist').onchange=event=>{
   $('view').focus({preventScroll:true});
 };
 for (const stick of document.querySelectorAll('[data-stick]')) {
-  let pointer=null;
   function move(event) {
-    if (event.pointerId!==pointer) return;
+    if (event.pointerId!==flightSticks.get(stick)) return;
     const rect=stick.getBoundingClientRect(), radius=rect.width*.36;
     const x=clamp((event.clientX-(rect.left+rect.width/2))/radius,-1,1);
     const y=clamp((event.clientY-(rect.top+rect.height/2))/radius,-1,1);
@@ -1392,14 +1417,15 @@ for (const stick of document.querySelectorAll('[data-stick]')) {
     stick.style.setProperty('--stick-y',y*radius+'px');
   }
   stick.onpointerdown=event=>{
-    if (pointer!==null) return;
-    pointer=event.pointerId;
-    stick.setPointerCapture(pointer);
+    if (flightSticks.has(stick) || !flight.state || warp || modalOpen()) return;
+    flightSticks.set(stick,event.pointerId);
+    stick.setPointerCapture(event.pointerId);
     move(event);
   };
   stick.onpointermove=move;
-  stick.onlostpointercapture=()=>{
-    pointer=null;
+  stick.onlostpointercapture=event=>{
+    if (event.pointerId !== flightSticks.get(stick)) return;
+    flightSticks.delete(stick);
     sticks[stick.dataset.stick]=[0,0];
     stick.style.removeProperty('--stick-x');
     stick.style.removeProperty('--stick-y');
@@ -1417,6 +1443,7 @@ for (const button of document.querySelectorAll('[data-flight-key]')) {
   };
 }
 function setTravelBusy(busy) {
+  if (busy) clearInputs();
   commandEpoch++;
   navigationMap.setBusy(busy);
   $('warp').disabled = $('travel').disabled = $('destinationSelect').disabled = busy;
@@ -1434,7 +1461,7 @@ async function engage(n = null, session = null, plan = null) {
     notify('초기 우주 에셋 준비 중입니다.');
     return;
   }
-  setWalking(false);
+  clearInputs();
   if (!plan) {
     cancelFlightTravel();
     setPilot(false);
@@ -1456,6 +1483,7 @@ async function engage(n = null, session = null, plan = null) {
     }
     warp = {start: performance.now(), next: n, changed: false, images, plan,
       watch:session,leg:session?.pendingLeg};
+    updateWalkControls();
     journal('departure');
     audioWarp = 0;
     navigationMap.begin(n);
@@ -1500,6 +1528,7 @@ function advanceWarp(now) {
     warp.changed = true;
     if (warp.next !== null) setDest(warp.next, warp.images);
     warp.images = null;
+    if (!warp.watch) returnToBridge();
     reset();
   }
   if (p < 1) return reduced ? 0 : clamp(Math.min(p*5, (1-p)*4), 0, 1);
@@ -1655,7 +1684,7 @@ function updateEvents() {
     nextEvent = elapsed + 30 + Math.random() * 30;
   }
 }
-$('travel').onclick=()=>engage(+$('destinationSelect').value);$('warp').onclick=()=>engage();$('speed').oninput=e=>{throttle=+e.target.value;updateSpeed();updateAudio();};$('autopilot').onclick=()=>{if(tour)stopRoute();cancelFlightTravel();setPilot(false);setWalking(false);setAuto(!auto);};$('walkToggle').onclick=()=>{setWalking(!walking);$('view').focus({preventScroll:true});};$('reset').onclick=reset;$('cinema').onclick=()=>setCinema(true);$('exitCinema').onclick=()=>setCinema(false);$('roomToggle').onclick=()=>setRoom(!room);$('eventBtn').onclick=()=>startEvent($('eventSelect').value);$('randomEvent').onclick=()=>{random=!random;nextEvent=elapsed+6;$('randomEvent').textContent='자동 상황 '+(random?'ON':'OFF');$('randomEvent').setAttribute('aria-pressed',String(random));};$('help').onclick=()=>$('helpDialog').showModal();$('closeHelp').onclick=()=>$('helpDialog').close();$('fullscreen').onclick=async()=>{try{if(document.fullscreenElement)await document.exitFullscreen();else await document.documentElement.requestFullscreen();}catch{notify('전체 화면을 지원하지 않거나 차단되었습니다.');}};
+$('travel').onclick=()=>engage(+$('destinationSelect').value);$('warp').onclick=()=>engage();$('speed').oninput=e=>{throttle=+e.target.value;updateSpeed();updateAudio();};$('autopilot').onclick=()=>{if(tour)stopRoute();cancelFlightTravel();setPilot(false);setAuto(!auto);};$('walkToggle').onclick=()=>{returnToBridge();$('view').focus({preventScroll:true});};$('reset').onclick=reset;$('cinema').onclick=()=>setCinema(true);$('exitCinema').onclick=()=>setCinema(false);$('roomToggle').onclick=()=>setRoom(!room);$('eventBtn').onclick=()=>startEvent($('eventSelect').value);$('randomEvent').onclick=()=>{random=!random;nextEvent=elapsed+6;$('randomEvent').textContent='자동 상황 '+(random?'ON':'OFF');$('randomEvent').setAttribute('aria-pressed',String(random));};$('help').onclick=()=>$('helpDialog').showModal();$('closeHelp').onclick=()=>$('helpDialog').close();$('fullscreen').onclick=async()=>{try{if(document.fullscreenElement)await document.exitFullscreen();else await document.documentElement.requestFullscreen();}catch{notify('전체 화면을 지원하지 않거나 차단되었습니다.');}};
 $('sound').onclick = $('watchSound').onclick = toggleSound;
 $('watchStart').onclick=()=>startWatch();
 $('watchNext').onclick=()=>{
@@ -1678,102 +1707,196 @@ $('watchPause').onclick=()=>{
   updateWatchControls();
   updateAudio();
 };
-const view=$('view');view.addEventListener('pointerdown',e=>{if(e.button!==0)return;setAuto(false);view.focus({preventScroll:true});drag={x:e.clientX,y:e.clientY,id:e.pointerId};view.setPointerCapture(e.pointerId);});view.addEventListener('pointermove',e=>{if(!drag||drag.id!==e.pointerId)return;turnView(-(e.clientX-drag.x)*.19,(e.clientY-drag.y)*.19);drag.x=e.clientX;drag.y=e.clientY;});for(let ev of ['pointerup','pointercancel','lostpointercapture'])view.addEventListener(ev,()=>drag=null);view.addEventListener('dblclick',reset);view.addEventListener('wheel',e=>{e.preventDefault();zoomBy(-Math.sign(e.deltaY)*.08);},{passive:false});
-const map={arrowup:'w',arrowdown:'s',arrowleft:'a',arrowright:'d'}, editable=el=>el&&['INPUT','SELECT','TEXTAREA'].includes(el.tagName);
-window.addEventListener('keydown', e => {
-  if (document.querySelector('dialog[open]')) return;
-  if (e.key==='Escape' && flightTravel) {
-    cancelFlightTravel();
-    return;
-  }
-  if (e.key === 'Escape' && assetRequest && !cinema) {
-    assetRequest.abort();
-    return;
-  }
-  if (e.key === 'Escape') {
-    if (cinema) setCinema(false);
-    if (flight.state) setPilot(false);
-    if (walking) setWalking(false);
-    keys.clear();
-    return;
-  }
-  if (editable(document.activeElement) || e.metaKey || e.altKey) return;
-  const k = map[e.key.toLowerCase()] || e.key.toLowerCase();
-  if (k==='p' && !e.ctrlKey && !e.repeat) {
-    e.preventDefault();
-    enterFlight();
-    return;
-  }
-  if (flight.state && flightKeyNames.has(k) && (!e.ctrlKey || k==='control')) {
-    e.preventDefault();
-    flightKeys.add(k);
-    return;
-  }
-  if (e.ctrlKey) return;
-  const vertical = walking && [' ', 'shift'].includes(k) && document.activeElement === view;
-  if ((k.length === 1 && 'wasdqe'.includes(k)) || vertical) {
-    e.preventDefault();
-    keys.add(k);
-    if (auto) setAuto(false);
-  } else if (!e.repeat) {
-    if (k === 'f' && walking) { e.preventDefault(); interactBridge(); }
-    else if (k === 'r') reset();
-    else if (k === 'c') setCinema(!cinema);
-    else if (k === 'v') {
-      setWalking(!walking);
-      if (walking) view.focus({preventScroll:true});
+function setInstruments(open) {
+  clearInputs();
+  $('bridge').classList.toggle('instruments-open', open);
+  $('instrumentToggle').setAttribute('aria-expanded', String(open));
+  $('instrumentToggle').textContent = open ? '계기판 닫기' : '계기판 열기';
+  layoutControls();
+}
+$('instrumentToggle').onclick = () => setInstruments(!$('bridge').classList.contains('instruments-open'));
+const view = $('view');
+const editable = element => element?.matches('input, select, textarea, [contenteditable="true"]');
+const modalOpen = () => !!document.querySelector('dialog[open]');
+const instrumentsOpen = () => $('bridge').classList.contains('instruments-open') && $('instrumentToggle').offsetWidth > 0;
+const arrowKeys = {ArrowUp:'w', ArrowDown:'s', ArrowLeft:'a', ArrowRight:'d'};
+const supportedLock = typeof view.requestPointerLock === 'function' && typeof document.exitPointerLock === 'function';
+let hadPointerLock = false, unlockedAt = -Infinity, lockPending = false;
+$('lookLock').disabled = !supportedLock;
+$('lookLock').onchange = () => {
+  if (!$('lookLock').checked) clearInputs();
+  $('lookStatus').textContent = $('lookLock').checked ? '관측창을 클릭해 마우스를 잠급니다. Esc로 해제합니다.' : '드래그로 시선을 움직입니다.';
+};
+if (!supportedLock) $('lookStatus').textContent = '마우스 잠금을 지원하지 않아 드래그를 사용합니다.';
+
+function rebuildKeys() {
+  keys.clear();
+  for (const key of keyboardKeys.values()) keys.add(key);
+  for (const key of touchKeys.values()) keys.add(key);
+}
+function clearInputs({unlock = true} = {}) {
+  keyboardKeys.clear();
+  touchKeys.clear();
+  keys.clear();
+  neutralFlightInput();
+  drag = null;
+  walkSpeed = bobOffset = 0;
+  lockPending = false;
+  if (unlock && document.pointerLockElement === $('view')) document.exitPointerLock();
+}
+function look(horizontal, vertical) {
+  const sensitivity = Number($('lookSensitivity').value) / 100 * .19;
+  turnView(-horizontal*sensitivity, vertical*sensitivity*($('lookInvert').checked ? -1 : 1));
+}
+function beginDrag(event) {
+  drag = {x: event.clientX, y: event.clientY, id: event.pointerId};
+  view.setPointerCapture(event.pointerId);
+}
+view.addEventListener('pointerdown', event => {
+  if (event.button !== 0 || drag || modalOpen()) return;
+  setAuto(false);
+  view.focus({preventScroll:true});
+  if (document.pointerLockElement === view) return;
+  beginDrag(event);
+  if (event.pointerType === 'mouse' && supportedLock && $('lookLock').checked && walking) {
+    lockPending = true;
+    try {
+      view.requestPointerLock()?.catch(() => {
+        lockPending = false;
+        $('lookStatus').textContent = '마우스 잠금이 거부됐습니다. 드래그를 사용합니다.';
+      });
+    } catch {
+      lockPending = false;
     }
-    else if (k === '+' || k === '=') zoomBy(.1);
-    else if (k === '-') zoomBy(-.1);
   }
 });
-window.addEventListener('keyup',e=>{
-  const key=map[e.key.toLowerCase()]||e.key.toLowerCase();
-  keys.delete(key);
-  flightKeys.delete(key);
+view.addEventListener('pointermove', event => {
+  if (!drag || drag.id !== event.pointerId || document.pointerLockElement === view) return;
+  look(event.clientX-drag.x, event.clientY-drag.y);
+  drag.x = event.clientX;
+  drag.y = event.clientY;
 });
-window.addEventListener('blur',()=>{keys.clear();neutralFlightInput();drag=null;});
+for (const type of ['pointerup','pointercancel','lostpointercapture']) {
+  view.addEventListener(type, event => { if (drag?.id === event.pointerId) drag = null; });
+}
+document.addEventListener('mousemove', event => {
+  if (document.pointerLockElement === view && !modalOpen()) look(event.movementX, event.movementY);
+});
+document.addEventListener('pointerlockchange', () => {
+  const locked = document.pointerLockElement === view;
+  const wanted = lockPending && walking && !modalOpen() && !document.hidden;
+  clearInputs({unlock: locked && !wanted});
+  if (hadPointerLock && !locked) unlockedAt = performance.now();
+  hadPointerLock = locked;
+  if (locked && wanted) $('lookStatus').textContent = '마우스 잠김 · Esc로 해제';
+  else if (!locked && $('lookLock').checked) $('lookStatus').textContent = '관측창을 클릭해 마우스를 잠급니다.';
+});
+document.addEventListener('pointerlockerror', () => {
+  lockPending = false;
+  $('lookStatus').textContent = '마우스 잠금을 사용할 수 없습니다. 드래그를 사용합니다.';
+});
+view.addEventListener('dblclick', reset);
+view.addEventListener('wheel', event => {
+  event.preventDefault();
+  zoomBy(-Math.sign(event.deltaY)*.08);
+}, {passive:false});
+
+window.addEventListener('keydown', event => {
+  if (modalOpen()) return;
+  if (event.key === 'Escape') {
+    if (document.pointerLockElement === view) { clearInputs(); return; }
+    if (performance.now() - unlockedAt < 150) return;
+    if (flightTravel) cancelFlightTravel();
+    else if (assetRequest && !cinema) assetRequest.abort();
+    else if (instrumentsOpen()) setInstruments(false);
+    else if (cinema) setCinema(false);
+    else if (flight.state) setPilot(false);
+    else if (seat && walking) interactBridge();
+    clearInputs();
+    return;
+  }
+  if (editable(document.activeElement) || event.metaKey || event.altKey || warp) return;
+  const key = arrowKeys[event.key] ?? event.key.toLowerCase();
+  if (flight.state && flightKeyNames.has(key) && (!event.ctrlKey || key === 'control')) {
+    event.preventDefault();
+    if (!event.repeat) flightKeys.add(key);
+    return;
+  }
+  if (event.ctrlKey) return;
+  if (key === 'p' && !event.repeat) { event.preventDefault(); enterFlight(); return; }
+  const vertical = key === ' ' || key === 'x';
+  const buttonSpace = key === ' ' && document.activeElement?.matches('button, summary');
+  if (movementKeys.has(key) && (walking || key === 'q' || key === 'e') && !buttonSpace && !instrumentsOpen()) {
+    if (vertical && !walking) return;
+    if (key !== 'shift') event.preventDefault();
+    if (!event.repeat) {
+      keyboardKeys.set(event.code || event.key, key);
+      rebuildKeys();
+      if (auto) setAuto(false);
+    }
+    return;
+  }
+  if (event.repeat) return;
+  if (key === 'f' && walking) { event.preventDefault(); interactBridge(); }
+  else if (key === 'r') reset();
+  else if (key === 'c') setCinema(!cinema);
+  else if (key === '+' || key === '=') zoomBy(.1);
+  else if (key === '-') zoomBy(-.1);
+});
+window.addEventListener('keyup', event => {
+  keyboardKeys.delete(event.code || event.key);
+  rebuildKeys();
+  flightKeys.delete(arrowKeys[event.key] ?? event.key.toLowerCase());
+});
+window.addEventListener('blur', () => clearInputs());
+document.addEventListener('focusin', event => {
+  if (editable(event.target) || modalOpen()) clearInputs();
+});
+const modalObserver = new MutationObserver(() => {
+  if (modalOpen()) clearInputs();
+});
+for (const dialog of document.querySelectorAll('dialog')) modalObserver.observe(dialog, {attributeFilter:['open']});
 document.addEventListener('visibilitychange', () => {
   if (watch) watch.skipFrame = true;
   crewClockReset = true;
   if (document.hidden) {
-    keys.clear();
-    neutralFlightInput();
+    clearInputs();
     flight.brake();
     resetQualitySamples();
   }
   updateAudio();
 });
-document.querySelectorAll('[data-key]').forEach(button => {
+for (const button of walkButtons) {
   const key = button.dataset.key;
-  button.addEventListener('click', e => {
-    if (e.detail !== 0 || !walking) return;
+  button.addEventListener('click', event => {
+    if (event.detail !== 0 || !walking || modalOpen()) return;
     if (key === 'q' || key === 'e') turnView(0, 0, key === 'e' ? 12 : -12);
     else moveInside(.12, new Set([key]));
   });
-  button.addEventListener('pointerdown', e => {
-    e.preventDefault();
-    button.setPointerCapture(e.pointerId);
+  button.addEventListener('pointerdown', event => {
+    if (event.button !== 0 || !walking || button.disabled || modalOpen()) return;
+    event.preventDefault();
+    button.setPointerCapture(event.pointerId);
     if (auto) setAuto(false);
-    keys.add(key);
+    touchKeys.set(event.pointerId, key);
+    rebuildKeys();
   });
-  for (const event of ['pointerup', 'pointercancel', 'lostpointercapture']) {
-    button.addEventListener(event, () => keys.delete(key));
+  for (const type of ['pointerup','pointercancel','lostpointercapture']) {
+    button.addEventListener(type, event => {
+      touchKeys.delete(event.pointerId);
+      rebuildKeys();
+    });
   }
-});
+}
 function frame(now){const frameMs=now-last;let dt=Math.min(.12,frameMs/1000);last=now;elapsed+=dt;const step = 92*dt;
 const bank = step*(Number(keys.has('e')) - Number(keys.has('q')));
 if (flightTravel?.phase==='PLAN') flightTravel.phase='ALIGN';
 if (flight.state) {
   flightControls(dt);
-} else if (walking) {
-  turnView(0, 0, bank);
-  updateCamera();
-  moveInside(dt);
 } else {
-  const automatic = reduced || drag ? 0 : watch ? 1.2*dt : auto ? 9*dt : 0;
-  turnView(step*(Number(keys.has('d')) - Number(keys.has('a'))) + automatic,
-    step*(Number(keys.has('w')) - Number(keys.has('s'))), bank);
+  const automatic = reduced || drag || modalOpen() ? 0 : watch ? 1.2*dt : auto ? 9*dt : 0;
+  turnView(automatic, 0, bank);
+  if (walking && !modalOpen() && !editable(document.activeElement)) moveInside(clamp(frameMs/1000, 0, .25));
 }
 const wasWarping = !!warp;
 const wa = advanceWarp(now);
@@ -1786,6 +1909,7 @@ advanceAudio(now);
 advanceTour(dt);updateCamera();advanceRoute(dt);updateEvents();if (ready && !document.hidden) {
   marie.advance(crewClockReset ? 0 : clamp(frameMs / 1000, 0, 1),
     {walking, eye:walkPosition, hatch:hatchSlide, loading});
+  if (walking && !modalOpen()) updateBridgeAction();
   crewClockReset = false;
 }
 updateFlightHud();
@@ -1801,9 +1925,9 @@ updateQualityHud(now, frameMs);
 requestAnimationFrame(frame);
 }
 function updateViewHud() {
-  const displayYaw = walking || flight.state ? Math.atan2(cameraMatrix[6],cameraMatrix[8])/rad : yaw;
-  const displayPitch = walking || flight.state ? Math.asin(clamp(cameraMatrix[7], -1, 1))/rad : pitch;
-  const displayRoll = walking || flight.state ? Math.atan2(cameraMatrix[1], cameraMatrix[4])/rad : roll;
+  const displayYaw = flight.state || watchingPose() ? Math.atan2(cameraMatrix[6],cameraMatrix[8])/rad : yaw;
+  const displayPitch = flight.state || watchingPose() ? Math.asin(clamp(cameraMatrix[7], -1, 1))/rad : pitch;
+  const displayRoll = flight.state || watchingPose() ? Math.atan2(cameraMatrix[1], cameraMatrix[4])/rad : roll;
   const bearing = (displayYaw + 360) % 360;
   writeText($('heading'), bearing.toFixed(1).padStart(5, '0') + '°');
   writeText($('pitchRead'), (displayPitch >= 0 ? '+' : '') + displayPitch.toFixed(1) + '°');
@@ -1833,8 +1957,7 @@ function updateQualityHud(now, frameMs) {
 }
 
 $('qualityOpen').onclick = () => {
-  keys.clear();
-  neutralFlightInput();
+  clearInputs();
   $('qualityDialog').showModal();
   hudUpdatedAt = -Infinity;
   updateQualityHud(performance.now(), 0);

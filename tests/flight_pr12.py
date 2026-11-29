@@ -98,7 +98,7 @@ def pilot(browser, url):
     assert page.evaluate("skyUniform('rot')") != orientation
     page.keyboard.press("Escape")
     advance(page)
-    expect(page.locator("#viewMode")).to_have_text("MANUAL")
+    expect(page.locator("#viewMode")).to_have_text("FIRST PERSON")
     expect(page.locator("#approach")).to_be_enabled()
 
     page.keyboard.press("p")
@@ -243,7 +243,7 @@ def mobile(browser,url):
     # Chromium can suppress the first compatibility click after a CDP drag.
     if exit_button.is_visible():
         exit_button.tap()
-    expect(page.locator("#viewMode")).to_have_text("MANUAL")
+    expect(page.locator("#viewMode")).to_have_text("FIRST PERSON")
     assert not errors, errors
     page.close()
 

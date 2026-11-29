@@ -73,8 +73,11 @@ def performance_check(browser, origin, prefix, output):
     for width, height in VIEWPORTS:
         page, errors, requests, startup = boot(browser, origin + prefix,
             size=(width, height), mobile=width <= 844)
+        if page.locator("#instrumentToggle").is_visible():
+            page.click("#instrumentToggle")
         controls = "#mapOpen, #destinationSelect, #travel, #qualityOpen, #voyageOpen, #marieOpen"
         for control in page.locator(controls).all():
+            control.scroll_into_view_if_needed()
             expect(control).to_be_in_viewport()
             expect(control).to_be_enabled()
         assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
@@ -129,7 +132,7 @@ def all_sectors(browser, origin, route):
     expect(page.locator("#viewMode")).to_have_text("PILOT")
     page.keyboard.press("Escape")
     advance(page)
-    expect(page.locator("#viewMode")).to_have_text("MANUAL")
+    expect(page.locator("#viewMode")).to_have_text("FIRST PERSON")
     options = page.locator("#destinationSelect option").evaluate_all(
         "nodes => nodes.map(node => [node.value, node.textContent])")
     assert len(options) == 32
