@@ -4,7 +4,7 @@ import math
 import os
 from pathlib import Path
 
-from browser_smoke import ROOT, QuietHandler, Thread, ThreadingHTTPServer, expect, partial, sync_playwright
+from browser_smoke import ROOT, QuietHandler, Thread, ThreadingHTTPServer, expect, partial, sync_playwright, wait_for
 from flight_pr12 import CLOCK, advance, eye
 
 OUTPUT = Path(os.environ.get("LOCOMOTION_CAPTURE_DIR", "locomotion-pr16-captures"))
@@ -237,6 +237,12 @@ def desktop(browser, url):
 def mobile(browser, url):
     page, errors = boot(browser, url, mobile=True)
     touch = page.context.new_cdp_session(page)
+    page.evaluate("""() => {
+        window.touchLookMoves = 0;
+        document.querySelector('#view').addEventListener('pointermove', event => {
+            if (event.isTrusted && event.pointerType === 'touch') window.touchLookMoves++;
+        });
+    }""")
     for width, height in [(390, 844), (844, 390), (320, 568)]:
         page.set_viewport_size({"width": width, "height": height})
         toggle = page.locator("#instrumentToggle")
@@ -264,16 +270,21 @@ def mobile(browser, url):
         touch.send("Input.dispatchTouchEvent", {"type": "touchStart", "touchPoints": [forward]})
         advance(page, 3)
         assert room(page)[2] > start[2] + .45 and room(page, "basis") == rotation
+        previous_moves = page.evaluate("touchLookMoves")
         touch.send("Input.dispatchTouchEvent", {"type": "touchStart", "touchPoints": [forward, look]})
-        touch.send("Input.dispatchTouchEvent", {"type": "touchMove", "touchPoints": [forward, {**look, "x": look["x"]+44}]})
+        for offset in (22, 44):
+            touch.send("Input.dispatchTouchEvent", {"type": "touchMove", "touchPoints": [forward, {**look, "x": look["x"]+offset}]})
+        wait_for(page, "previous => touchLookMoves > previous", arg=previous_moves, timeout=5000)
         advance(page, 4)
-        assert room(page)[2] > start[2] + 1 and room(page, "basis") != rotation and eye(page) == ship
+        assert room(page)[2] > start[2] + 1, (width, height, start, room(page))
+        assert room(page, "basis") != rotation, (width, height, "view did not rotate")
+        assert eye(page) == ship, (width, height, "ship position changed")
         capture(page, f"06-mobile-multitouch-{width}x{height}")
         touch.send("Input.dispatchTouchEvent", {"type": "touchCancel", "touchPoints": []})
+        page.wait_for_timeout(450)
         current = room(page)
         advance(page, 6)
-        assert room(page) == current
-        page.wait_for_timeout(450)
+        assert room(page) == current, (width, height, "movement continued after touchcancel")
     touch.detach()
     assert not errors, errors
     page.context.close()
