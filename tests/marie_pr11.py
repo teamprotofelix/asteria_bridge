@@ -34,6 +34,17 @@ def advance(page, frames, milliseconds=1000):
     page.evaluate("([count,ms]) => advanceCrew(count,ms)", [frames, milliseconds])
 
 
+def wait_for_v13(page):
+    page.wait_for_function("""() => {
+      advanceCrew(1, 50);
+      return document.querySelector('#roomView').dataset.crewModel === 'v13';
+    }""", timeout=20_000)
+    assert page.evaluate("""() => {
+      const gl = document.querySelector('#roomView').getContext('webgl');
+      return gl.getError() === gl.NO_ERROR;
+    }""")
+
+
 def draw_turn(page, dx, dy=0):
     page.mouse.move(490, 210)
     page.mouse.down()
@@ -84,6 +95,7 @@ def verify_actions(browser, url):
     page.add_init_script(CLOCK)
     page.goto(url)
     expect(page.locator("#renderMode")).to_have_text("RENDER / WEBGL 3D", timeout=25_000)
+    wait_for_v13(page)
     advance(page, 1)
     initial = page.evaluate("crewUniform('actorPose')")
     assert len(page.evaluate("crewUniform('skin[0]')")) == 16
@@ -168,6 +180,7 @@ def capture_closeup(browser, url):
     page.add_init_script(CLOCK)
     page.goto(url)
     expect(page.locator("#renderMode")).to_have_text("RENDER / WEBGL 3D", timeout=25_000)
+    wait_for_v13(page)
     advance(page, 2)
     movement(page, "w", 7)
     movement(page, "d", 4)
@@ -181,10 +194,28 @@ def capture_closeup(browser, url):
     page.close()
 
 
+def verify_v13_fallback(browser, url):
+    page = browser.new_page(service_workers="block", viewport={"width": 960, "height": 650})
+    warnings = []
+    page.on("console", lambda message: warnings.append(message.text) if message.type == "warning" else None)
+    page.route("**/assets/crew/marie-v13.bin", lambda route: route.fulfill(status=404, body=""))
+    page.add_init_script(CLOCK)
+    page.goto(url)
+    expect(page.locator("#renderMode")).to_have_text("RENDER / WEBGL 3D", timeout=25_000)
+    advance(page, 2)
+    assert any("Using compact crew model: Marie model HTTP 404" in message for message in warnings), warnings
+    assert not page.locator("#roomView").get_attribute("data-crew-model")
+    assert len(page.evaluate("crewUniform('skin[0]')")) == 16
+    page.click("#marieOpen")
+    expect(page.locator("#marieDialog")).to_be_visible()
+    page.close()
+
+
 def frame_measurement(browser, url):
     page = browser.new_page(service_workers="block", viewport={"width": 960, "height": 650})
     page.goto(url)
     expect(page.locator("#renderMode")).to_have_text("RENDER / WEBGL 3D", timeout=25_000)
+    expect(page.locator("#roomView")).to_have_attribute("data-crew-model", "v13", timeout=20_000)
     data = page.evaluate("""async () => {
       const frame = () => new Promise(requestAnimationFrame);
       const durations = [];
@@ -220,12 +251,13 @@ def main():
                 url = f"http://127.0.0.1:{server.server_port}/{ROOT.name}/"
                 verify_actions(browser, url)
                 capture_closeup(browser, url)
+                verify_v13_fallback(browser, url)
                 test_marie_mobile_fallback(browser, url)
                 frame_measurement(browser, url)
                 browser.close()
         finally:
             server.shutdown()
-    print("PASS: Living Marie rendering, following, tea safety, drone lifecycle, reduced motion and mobile Canvas")
+    print("PASS: Ver13 WebGL, compact-model fallback, following, tea safety, drones, reduced motion and mobile Canvas")
 
 
 if __name__ == "__main__":

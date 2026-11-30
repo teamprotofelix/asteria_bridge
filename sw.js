@@ -1,7 +1,7 @@
 'use strict';
 
 // Update this version whenever the shell changes. All caches are scoped to this deployment path.
-const version='4.0.0-rc.1-fps.1';
+const version='4.0.0-rc.1-marie.1';
 const scope=new URL(self.registration.scope);
 const prefix='asteria:'+scope.pathname+':';
 const shellName=prefix+'shell:'+version;
@@ -11,6 +11,7 @@ const shell=[
   'index.html','style.css','app.js','manifest.webmanifest','assets/mark.svg',
   'assets/icons/bridge-192.png','assets/icons/bridge-512.png',
   'sectors.js','space.js','flight.js','bridge-layout.js','marie-rig.js','marie-motion.js','marie.js',
+  'marie-v13-pose.js','marie-v13.js','assets/crew/marie-v13.bin',
   'marie-command.js','marie-adapter.js','marie-console.js','bridge-room.js','events.js',
   'navigation-map.js','bridge-audio.js','sky-assets.js','voyage-store.js','watch-plan.js','voyage-panel.js',
   'assets/v4/manifest.json','assets/v4/nereid-low.cube','assets/v4/nereid-medium.cube',

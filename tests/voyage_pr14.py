@@ -330,6 +330,10 @@ def offline(browser,url):
     page.reload()
     expect(page.locator("#marieOpen")).to_be_enabled(timeout=22000)
     expect(page.locator("#destinationName")).to_have_text("NEREID")
+    asset = "assets/crew/marie-v13.bin"
+    assert page.evaluate("(asset) => fetch(asset).then(response => response.ok)", asset), "Ver13 must work offline"
+    if page.locator("#renderMode").text_content() == "RENDER / WEBGL 3D":
+        expect(page.locator("#roomView")).to_have_attribute("data-crew-model", "v13", timeout=20_000)
     page.select_option("#destinationSelect","27")
     page.click("#travel")
     expect(page.locator("#toast")).to_contain_text("오프라인에 없는 구역")
