@@ -217,7 +217,7 @@ function gpuLayer(canvas, alpha) {
   if (alpha) {
     try {
       bridgeProgram = linkProgram(AsteriaBridge.vertex, AsteriaBridge.fragment);
-      bridgeMesh = AsteriaBridge.bind(gl, bridgeProgram, checkTextureUpload);
+      bridgeMesh = AsteriaBridge.bind(gl, bridgeProgram, checkTextureUpload, linkProgram);
     } catch (error) {
       console.warn('3D bridge renderer unavailable:', error.message);
     }
@@ -320,6 +320,7 @@ function gpuLayer(canvas, alpha) {
     upload, draw, space: !!space, interior: !!bridgeMesh, textureLimits,
     get textureCount() { return Number(!!texture) + Number(geometry); },
     get geometry() { return geometry; },
+    get crewReady() { return bridgeMesh?.crewReady ?? false; },
     release() {
       if (texture) gl.deleteTexture(texture);
       space?.clear();
@@ -461,7 +462,7 @@ function renderCamera(now, frameMs) {
   if (renderer.sky.geometry && !reduced && qualityMode === 'auto') adaptQuality(now, frameMs);
   const angles = watchingPose() ?? (flight.state ? [...(independentView ?? flight.state.orientation),...flight.state.position] : [yaw, pitch, roll]);
   const key = [...angles, zoom, w, h, room, revision].join('/');
-  const roomFrame = [hatchSlide, nightBridge, !!watch, bridgeWarp, bridgeAlert].join('/');
+  const roomFrame = [hatchSlide, nightBridge, !!watch, bridgeWarp, bridgeAlert, renderer.room.crewReady].join('/');
   const roomPosition = bridgeEye().join('/');
   const roomMoved = roomPosition !== drawnRoomPosition;
   const changed = key !== drawn && key + '/static' !== drawn;

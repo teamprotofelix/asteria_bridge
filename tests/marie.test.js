@@ -65,3 +65,27 @@ test('blinks, gait and tea tray use distinct articulated poses', () => {
   assert.notDeepEqual(serve.slice(15*16),base.slice(15*16));
   assert.ok(serve.every(Number.isFinite));
 });
+
+test('Ver13 payload drives distance-based foot placement, seated pose, blink and two-handed service', () => {
+  const {gunzipSync} = require('node:zlib');
+  const v13 = require('../marie-v13-pose.js');
+  const bytes = gunzipSync(fs.readFileSync(path.join(__dirname,'../assets/crew/marie-v13.bin')));
+  const {bones, materials, vertices, indices, sources, influences} =
+    JSON.parse(bytes.subarray(4, 4+bytes.readUInt32LE(0)));
+  assert.equal(bones.length, 67);
+  assert.equal(materials.reduce((total, item) => total + item.count, 0), 85935);
+  assert.equal(4+bytes.readUInt32LE(0) + vertices*18 + indices*2 + sources*4
+    + influences*3 + (sources-1)*6 + materials.reduce((total, item) => total+item.bytes, 0),bytes.length);
+  const animate = v13.create(bones);
+  const actor = {time:0,phase:0,gait:0,blend:1,previous:'IDLE',state:'IDLE',reduced:false,sit:0,carry:0};
+  const idle = animate(actor);
+  const walk = animate({...actor,gait:1,phase:Math.PI*.35,state:'PATROL'});
+  const sit = animate({...actor,sit:1,state:'REST'});
+  const serve = animate({...actor,carry:1,state:'SERVE_TEA'});
+  assert.ok(walk.skin.flatMap(m => [...m]).every(Number.isFinite));
+  assert.notDeepEqual(walk.skin[bones.findIndex(b => b.name === 'LeftLeg')],idle.skin[bones.findIndex(b => b.name === 'LeftLeg')]);
+  assert.equal(sit.drop,.34);
+  assert.ok(Math.abs(serve.tray[0]) < .02 && serve.tray[1] > .20 && serve.tray[2] > .21,serve.tray);
+  assert.equal(animate({...actor,time:3.9}).blink,1);
+  assert.equal(animate({...actor,time:3.9,reduced:true}).blink,0);
+});

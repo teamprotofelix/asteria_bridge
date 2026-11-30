@@ -14,3 +14,8 @@
 ## v4 정적 배포
 
 PR15에서 외부 에셋을 추가하지 않았습니다. 배포 ZIP의 파일별 해시 목록과 이 문서를 함께 보관하십시오. JS/Python 생성 소스는 ZIP의 `assets/`에 포함되며, 실행 화면의 렌더링과 오프라인 에셋은 외부 글꼴·CDN·이미지 서버를 필요로 하지 않습니다.
+
+## 마리 에반스 Ver13
+
+- `assets/crew/marie-v13.bin`은 사용자가 제공한 `MARIE_3D_Portrait_Lab_v13.zip`의 `tools/data.js`에서 추출했습니다. 원본 Maid.fbx와 텍스처의 제공 라이선스는 CC0 1.0 Universal입니다. 마리의 헤드피스와 스타일 텍스처는 Ver13 프로젝트의 작업물입니다.
+- 함교용 에셋에는 Ver13의 메시, 67개 골격, 마리 텍스처 및 눈 깜박임 모프가 포함됩니다. 메시를 인덱싱하고 텍스처를 최대 1024px WebP로 재인코딩했습니다. 원본 패키지로부터 `python assets/build_marie_v13.py /path/to/tools/data.js`로 생성할 수 있습니다.

@@ -249,7 +249,7 @@ void main() {
   gl_FragColor = vec4(lit, 1.0);
 }`;
 
-  function bind(gl, program, check) {
+  function bind(gl, program, check, link) {
     const {vertices, frames} = mesh();
     const buffer = gl.createBuffer();
     if (!buffer) throw Error('WebGL bridge mesh allocation failed');
@@ -280,6 +280,7 @@ void main() {
       }
     }
 
+    const texturedCrew = AsteriaMarieV13.bind(gl, link, check);
     let crew = null, crewLow = null;
     try {
       crewLow = actorBuffer(true);
@@ -293,12 +294,13 @@ void main() {
     const surface = gl.getAttribLocation(program, 'surface');
     const joint = gl.getAttribLocation(program, 'joint');
     const normal = gl.getAttribLocation(program, 'vertexNormal');
-    const [eye, basis, scale, hatchOffset, actorPose, skin, drawActor, windowTint,
+    const [eye, basis, scale, hatchOffset, actorPose, skin, traySkin, drawActor, windowTint,
       lightDirection, bridgeLighting] =
-      ['eye', 'basis', 'scale', 'hatchOffset', 'actorPose', 'skin[0]', 'drawActor', 'windowTint',
+      ['eye', 'basis', 'scale', 'hatchOffset', 'actorPose', 'skin[0]', 'skin[15]', 'drawActor', 'windowTint',
         'lightDirection', 'bridgeLighting']
         .map(name => gl.getUniformLocation(program, name));
     return {
+      get crewReady() { return texturedCrew.ready; },
       draw(matrix, camera, xScale, yScale, hatch, pose, light) {
         gl.useProgram(program);
         gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
@@ -325,9 +327,20 @@ void main() {
         gl.drawArrays(gl.TRIANGLES, left, right - left);
         gl.uniform1f(hatchOffset, 1.09*hatch);
         gl.drawArrays(gl.TRIANGLES, right, end - right);
-        if (pose && crewLow) {
+        const motion = pose && texturedCrew.draw(matrix,camera,xScale,yScale,pose,light);
+        gl.useProgram(program);
+        if (pose) {
           const [x,z] = pose.point;
-          if (!highAttempted && yScale >= .32 && Math.hypot(x-camera[0],z-camera[2]) < 2.6) {
+          gl.uniform4f(actorPose, x, -1.77, z, pose.direction);
+          if (pose !== lastPose) {
+            lastPose = pose;
+            skinData = AsteriaMarieRig.transforms(pose);
+          }
+          gl.uniformMatrix4fv(skin, false, skinData);
+        }
+        if (pose && crewLow && (!motion || pose.tea && pose.carry > .45)) {
+          const [x,z] = pose.point;
+          if (!motion && !highAttempted && yScale >= .32 && Math.hypot(x-camera[0],z-camera[2]) < 2.6) {
             highAttempted = true;
             try {
               crew = actorBuffer(false);
@@ -337,6 +350,8 @@ void main() {
           }
           const mesh = Math.hypot(x-camera[0],z-camera[2]) < 2.6 ? crew ?? crewLow : crewLow;
           gl.bindBuffer(gl.ARRAY_BUFFER, mesh.handle);
+          gl.enableVertexAttribArray(position);
+          gl.enableVertexAttribArray(tint);
           gl.disableVertexAttribArray(surface);
           gl.vertexAttrib1f(surface, 0);
           gl.enableVertexAttribArray(joint);
@@ -346,13 +361,16 @@ void main() {
           gl.vertexAttribPointer(joint, 1, gl.FLOAT, false, 40, 24);
           gl.vertexAttribPointer(normal, 3, gl.FLOAT, false, 40, 28);
           gl.uniform1i(drawActor, 1);
-          gl.uniform4f(actorPose, x, -1.77, z, pose.direction);
-          if (pose !== lastPose) {
-            lastPose = pose;
-            skinData = AsteriaMarieRig.transforms(pose);
+          if (motion) {
+            // Move the bridge's tray to the midpoint of Ver13's two wrists.
+            const [x,y,z] = motion.tray;
+            const tray = Float32Array.of(1,0,0,0, 0,1,0,0, 0,0,1,0,
+              -x-.185, y+.77-motion.drop-.84, -z-.045+.093, 1);
+            gl.uniformMatrix4fv(traySkin,false,tray);
+            gl.drawArrays(gl.TRIANGLES, mesh.body, mesh.tray);
+          } else {
+            gl.drawArrays(gl.TRIANGLES, 0, mesh.body + (pose.tea ? mesh.tray : 0));
           }
-          gl.uniformMatrix4fv(skin, false, skinData);
-          gl.drawArrays(gl.TRIANGLES, 0, mesh.body + (pose.tea ? mesh.tray : 0));
           gl.disableVertexAttribArray(joint);
           gl.disableVertexAttribArray(normal);
         }
@@ -362,6 +380,7 @@ void main() {
         gl.disableVertexAttribArray(surface);
       },
       release() {
+        texturedCrew.release();
         gl.deleteBuffer(buffer);
         if (crew) gl.deleteBuffer(crew.handle);
         if (crewLow) gl.deleteBuffer(crewLow.handle);

@@ -10,7 +10,7 @@ EXPECTED_CNAME = "asteria-bridge.moip.ai.kr"
 TOP_LEVEL = {"ASSET_LICENSES.md", "CHANGELOG.md", "CNAME", "DEVELOPMENT_PROGRESS.md",
              "README.md", "index.html", "manifest.webmanifest", "style.css"}
 SOURCE_DIRS = {"assets", "qa", "scripts", "tests"}
-SUFFIXES = {".cjs", ".cube", ".glb", ".js", ".json", ".md", ".png", ".py", ".svg", ".webp"}
+SUFFIXES = {".bin", ".cjs", ".cube", ".glb", ".js", ".json", ".md", ".png", ".py", ".svg", ".webp"}
 
 
 def include(path):

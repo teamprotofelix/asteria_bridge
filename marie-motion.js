@@ -65,7 +65,7 @@ const AsteriaMarieMotion = (() => {
       return [x,z];
     };
     let point=from('forwardInspection'), direction=.29, phase=0, time=0, gait=0;
-    let state='CHECK_CONSOLE', previous=state, blend=1, seated=false;
+    let state='CHECK_CONSOLE', previous=state, blend=1, seated=false, sit=0, carry=0;
     let ambient=0, route=[], routeSignature='', replan=0;
     let output=null;
 
@@ -101,7 +101,7 @@ const AsteriaMarieMotion = (() => {
         else if (ambient<22) {next='CHECK_CONSOLE';goal=from('aftInspection');lookAt=[3.9,-1.45];}
         else if (ambient<28) {next='OBSERVE';goal=from('sideObservation');lookAt=[5,3.5];}
         else if (ambient<34) {next='PATROL';goal=from('forwardInspection');}
-        else if (ambient<40) {next='REST';goal=from('crewRest');}
+        else if (ambient<40) {next='REST';goal=from('crewRest');lookAt=[goal[0],goal[1]+1];}
         else {next='IDLE';goal=from('forwardInspection');lookAt=[0,0];}
       }
 
@@ -152,9 +152,11 @@ const AsteriaMarieMotion = (() => {
       phase+=traveled*2*pi/1.05;
       seated=!reduced && state==='REST' && arrived;
       const tea=!!intent.tray;
+      sit=Math.max(0,Math.min(1,sit+(seated ? 1 : -1)*dt*2.2));
+      carry=reduced ? Number(tea) : Math.max(0,Math.min(1,carry+(tea ? 1 : -1)*dt*3));
       const revision = reduced ? [state,tea].join('/') : time;
       if (!output || output.revision!==revision) {
-        output={point, direction, phase,gait,previous,state,blend,time,seated,reduced,tea,revision};
+        output={point, direction, phase,gait,previous,state,blend,time,seated,sit,carry,reduced,tea,revision};
       }
       return arrived || reduced;
     }
